@@ -27,7 +27,15 @@ from langgraph.types import (
     RunnableConfig,
     StateSnapshot,
 )
-from mem0 import AsyncMemory
+
+# Try to import mem0, but make it optional
+try:
+    from mem0 import AsyncMemory
+    HAS_MEM0 = True
+except ImportError:
+    AsyncMemory = None  # type: ignore
+    HAS_MEM0 = False
+
 from psycopg_pool import AsyncConnectionPool
 
 from app.core.config import (
@@ -72,8 +80,16 @@ class LangGraphAgent:
             environment=settings.ENVIRONMENT.value,
         )
 
-    async def _long_term_memory(self) -> AsyncMemory:
-        """Initialize the long term memory."""
+    async def _long_term_memory(self) -> Optional[AsyncMemory]:
+        """Initialize the long term memory.
+        
+        Returns:
+            Optional[AsyncMemory]: Memory instance if mem0 is available, None otherwise.
+        """
+        if not HAS_MEM0:
+            logger.warning("mem0_not_available_long_term_memory_disabled")
+            return None
+            
         if self.memory is None:
             self.memory = await AsyncMemory.from_config(
                 config_dict={
@@ -128,12 +144,12 @@ class LangGraphAgent:
                 await self._connection_pool.open()
                 logger.info("connection_pool_created", max_size=max_size, environment=settings.ENVIRONMENT.value)
             except Exception as e:
-                logger.error("connection_pool_creation_failed", error=str(e), environment=settings.ENVIRONMENT.value)
+                logger.exception("connection_pool_creation_failed", environment=settings.ENVIRONMENT.value)
                 # In production, we might want to degrade gracefully
                 if settings.ENVIRONMENT == Environment.PRODUCTION:
                     logger.warning("continuing_without_connection_pool", environment=settings.ENVIRONMENT.value)
                     return None
-                raise e
+                raise
         return self._connection_pool
 
     async def _get_relevant_memory(self, user_id: str, query: str) -> str:
@@ -148,11 +164,13 @@ class LangGraphAgent:
         """
         try:
             memory = await self._long_term_memory()
+            if memory is None:
+                return ""
             results = await memory.search(user_id=str(user_id), query=query)
-            print(results)
-            return "\n".join([f"* {result['memory']}" for result in results["results"]])
+            logger.debug("memory_search_results", user_id=user_id, result_count=len(results.get("results", [])))
+            return "\n".join([f"* {result['memory']}" for result in results.get("results", [])])
         except Exception as e:
-            logger.error("failed_to_get_relevant_memory", error=str(e), user_id=user_id, query=query)
+            logger.exception("failed_to_get_relevant_memory", user_id=user_id, query=query)
             return ""
 
     async def _update_long_term_memory(self, user_id: str, messages: list[dict], metadata: dict = None) -> None:
@@ -165,6 +183,9 @@ class LangGraphAgent:
         """
         try:
             memory = await self._long_term_memory()
+            if memory is None:
+                logger.debug("skipping_long_term_memory_update_mem0_unavailable", user_id=user_id)
+                return
             await memory.add(messages, user_id=str(user_id), metadata=metadata)
             logger.info("long_term_memory_updated_successfully", user_id=user_id)
         except Exception as e:
@@ -219,13 +240,12 @@ class LangGraphAgent:
 
             return Command(update={"messages": [response_message]}, goto=goto)
         except Exception as e:
-            logger.error(
+            logger.exception(
                 "llm_call_failed_all_models",
                 session_id=config["configurable"]["thread_id"],
-                error=str(e),
                 environment=settings.ENVIRONMENT.value,
             )
-            raise Exception(f"failed to get llm response after trying all models: {str(e)}")
+            raise Exception("failed_to_get_llm_response_after_trying_all_models")
 
     # Define our tool node
     async def _tool_call(self, state: GraphState) -> Command:
@@ -285,12 +305,12 @@ class LangGraphAgent:
                     has_checkpointer=checkpointer is not None,
                 )
             except Exception as e:
-                logger.error("graph_creation_failed", error=str(e), environment=settings.ENVIRONMENT.value)
+                logger.exception("graph_creation_failed", environment=settings.ENVIRONMENT.value)
                 # In production, we don't want to crash the app
                 if settings.ENVIRONMENT == Environment.PRODUCTION:
                     logger.warning("continuing_without_graph")
                     return None
-                raise e
+                raise
 
         return self._graph
 
@@ -338,7 +358,8 @@ class LangGraphAgent:
             )
             return self.__process_messages(response["messages"])
         except Exception as e:
-            logger.error(f"Error getting response: {str(e)}")
+            logger.exception("error_getting_response", session_id=session_id, user_id=user_id)
+            raise
 
     async def get_stream_response(
         self, messages: list[Message], session_id: str, user_id: Optional[str] = None
@@ -383,8 +404,7 @@ class LangGraphAgent:
                 try:
                     yield token.content
                 except Exception as token_error:
-                    logger.error("Error processing token", error=str(token_error), session_id=session_id)
-                    # Continue with next token even if current one fails
+                    logger.exception("error_processing_token", session_id=session_id)
                     continue
 
             # After streaming completes, get final state and update memory in background
@@ -396,8 +416,8 @@ class LangGraphAgent:
                     )
                 )
         except Exception as stream_error:
-            logger.error("Error in stream processing", error=str(stream_error), session_id=session_id)
-            raise stream_error
+            logger.exception("error_in_stream_processing", session_id=session_id)
+            raise
 
     async def get_chat_history(self, session_id: str) -> list[Message]:
         """Get the chat history for a given thread ID.
@@ -443,11 +463,11 @@ class LangGraphAgent:
                 for table in settings.CHECKPOINT_TABLES:
                     try:
                         await conn.execute(f"DELETE FROM {table} WHERE thread_id = %s", (session_id,))
-                        logger.info(f"Cleared {table} for session {session_id}")
+                        logger.info("cleared_checkpoint_table", table=table, session_id=session_id)
                     except Exception as e:
-                        logger.error(f"Error clearing {table}", error=str(e))
+                        logger.exception("error_clearing_checkpoint_table", table=table, session_id=session_id)
                         raise
 
         except Exception as e:
-            logger.error("Failed to clear chat history", error=str(e))
+            logger.exception("failed_to_clear_chat_history", session_id=session_id)
             raise

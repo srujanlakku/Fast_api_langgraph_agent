@@ -32,7 +32,16 @@ class DatabaseService:
     """
 
     def __init__(self):
-        """Initialize database service with connection pool."""
+        """Initialize database service with lazy connection."""
+        self.engine = None
+        self._initialized = False
+        logger.info("database_service_created")
+
+    async def _ensure_initialized(self):
+        """Ensure database connection is initialized (lazy initialization)."""
+        if self._initialized or self.engine is not None:
+            return
+        
         try:
             # Configure environment-specific database connection pool settings
             pool_size = settings.POSTGRES_POOL_SIZE
@@ -50,12 +59,13 @@ class DatabaseService:
                 poolclass=QueuePool,
                 pool_size=pool_size,
                 max_overflow=max_overflow,
-                pool_timeout=30,  # Connection timeout (seconds)
-                pool_recycle=1800,  # Recycle connections after 30 minutes
+                pool_timeout=30,
+                pool_recycle=1800,
             )
 
             # Create tables (only if they don't exist)
             SQLModel.metadata.create_all(self.engine)
+            self._initialized = True
 
             logger.info(
                 "database_initialized",
@@ -64,8 +74,9 @@ class DatabaseService:
                 max_overflow=max_overflow,
             )
         except SQLAlchemyError as e:
-            logger.error("database_initialization_error", error=str(e), environment=settings.ENVIRONMENT.value)
-            # In production, don't raise - allow app to start even with DB issues
+            logger.exception("database_initialization_error", environment=settings.ENVIRONMENT.value)
+            self._initialized = False
+            # In production, continue without database
             if settings.ENVIRONMENT != Environment.PRODUCTION:
                 raise
 
@@ -243,9 +254,5 @@ class DatabaseService:
                 session.exec(select(1)).first()
                 return True
         except Exception as e:
-            logger.error("database_health_check_failed", error=str(e))
+            logger.exception("database_health_check_failed")
             return False
-
-
-# Create a singleton instance
-database_service = DatabaseService()

@@ -22,6 +22,7 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
 from app.api.v1.api import api_router
+from app.api.v1.auth import get_db_service
 from app.core.config import settings
 from app.core.limiter import limiter
 from app.core.logging import logger
@@ -30,7 +31,6 @@ from app.core.middleware import (
     LoggingContextMiddleware,
     MetricsMiddleware,
 )
-from app.services.database import database_service
 
 # Load environment variables
 load_dotenv()
@@ -149,7 +149,8 @@ async def health_check(request: Request) -> Dict[str, Any]:
     logger.info("health_check_called")
 
     # Check database connectivity
-    db_healthy = await database_service.health_check()
+    db_service = get_db_service()
+    db_healthy = await db_service.health_check()
 
     response = {
         "status": "healthy" if db_healthy else "degraded",

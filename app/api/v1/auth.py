@@ -46,7 +46,13 @@ from app.utils.sanitization import (
 
 router = APIRouter()
 security = HTTPBearer()
-db_service = DatabaseService()
+
+
+def get_db_service() -> DatabaseService:
+    """Get or create the database service instance."""
+    if not hasattr(get_db_service, "_instance"):
+        get_db_service._instance = DatabaseService()
+    return get_db_service._instance
 
 
 async def get_current_user(
@@ -78,6 +84,7 @@ async def get_current_user(
 
         # Verify user exists in database
         user_id_int = int(user_id)
+        db_service = get_db_service()
         user = await db_service.get_user(user_id_int)
         if user is None:
             logger.error("user_not_found", user_id=user_id_int)
@@ -92,7 +99,7 @@ async def get_current_user(
 
         return user
     except ValueError as ve:
-        logger.error("token_validation_failed", error=str(ve), exc_info=True)
+        logger.exception("token_validation_failed_get_current_user")
         raise HTTPException(
             status_code=422,
             detail="Invalid token format",
@@ -131,6 +138,7 @@ async def get_current_session(
         session_id = sanitize_string(session_id)
 
         # Verify session exists in database
+        db_service = get_db_service()
         session = await db_service.get_session(session_id)
         if session is None:
             logger.error("session_not_found", session_id=session_id)
@@ -145,7 +153,7 @@ async def get_current_session(
 
         return session
     except ValueError as ve:
-        logger.error("token_validation_failed", error=str(ve), exc_info=True)
+        logger.exception("token_validation_failed_get_current_session")
         raise HTTPException(
             status_code=422,
             detail="Invalid token format",
@@ -174,6 +182,7 @@ async def register_user(request: Request, user_data: UserCreate):
         validate_password_strength(password)
 
         # Check if user exists
+        db_service = get_db_service()
         if await db_service.get_user_by_email(sanitized_email):
             raise HTTPException(status_code=400, detail="Email already registered")
 
@@ -185,7 +194,7 @@ async def register_user(request: Request, user_data: UserCreate):
 
         return UserResponse(id=user.id, email=user.email, token=token)
     except ValueError as ve:
-        logger.error("user_registration_validation_failed", error=str(ve), exc_info=True)
+        logger.exception("user_registration_validation_failed")
         raise HTTPException(status_code=422, detail=str(ve))
 
 
@@ -221,6 +230,7 @@ async def login(
                 detail="Unsupported grant type. Must be 'password'",
             )
 
+        db_service = get_db_service()
         user = await db_service.get_user_by_email(username)
         if not user or not user.verify_password(password):
             raise HTTPException(
@@ -232,7 +242,7 @@ async def login(
         token = create_access_token(str(user.id))
         return TokenResponse(access_token=token.access_token, token_type="bearer", expires_at=token.expires_at)
     except ValueError as ve:
-        logger.error("login_validation_failed", error=str(ve), exc_info=True)
+        logger.exception("login_validation_failed")
         raise HTTPException(status_code=422, detail=str(ve))
 
 
@@ -251,6 +261,7 @@ async def create_session(user: User = Depends(get_current_user)):
         session_id = str(uuid.uuid4())
 
         # Create session in database
+        db_service = get_db_service()
         session = await db_service.create_session(session_id, user.id)
 
         # Create access token for the session
@@ -266,7 +277,7 @@ async def create_session(user: User = Depends(get_current_user)):
 
         return SessionResponse(session_id=session_id, name=session.name, token=token)
     except ValueError as ve:
-        logger.error("session_creation_validation_failed", error=str(ve), user_id=user.id, exc_info=True)
+        logger.exception("session_creation_validation_failed", user_id=user.id)
         raise HTTPException(status_code=422, detail=str(ve))
 
 
@@ -295,6 +306,7 @@ async def update_session_name(
             raise HTTPException(status_code=403, detail="Cannot modify other sessions")
 
         # Update the session name
+        db_service = get_db_service()
         session = await db_service.update_session_name(sanitized_session_id, sanitized_name)
 
         # Create a new token (not strictly necessary but maintains consistency)
@@ -302,7 +314,7 @@ async def update_session_name(
 
         return SessionResponse(session_id=sanitized_session_id, name=session.name, token=token)
     except ValueError as ve:
-        logger.error("session_update_validation_failed", error=str(ve), session_id=session_id, exc_info=True)
+        logger.exception("session_update_validation_failed", session_id=session_id)
         raise HTTPException(status_code=422, detail=str(ve))
 
 
@@ -327,11 +339,12 @@ async def delete_session(session_id: str, current_session: Session = Depends(get
             raise HTTPException(status_code=403, detail="Cannot delete other sessions")
 
         # Delete the session
+        db_service = get_db_service()
         await db_service.delete_session(sanitized_session_id)
 
         logger.info("session_deleted", session_id=session_id, user_id=current_session.user_id)
     except ValueError as ve:
-        logger.error("session_deletion_validation_failed", error=str(ve), session_id=session_id, exc_info=True)
+        logger.exception("session_deletion_validation_failed", session_id=session_id)
         raise HTTPException(status_code=422, detail=str(ve))
 
 
@@ -346,6 +359,7 @@ async def get_user_sessions(user: User = Depends(get_current_user)):
         List[SessionResponse]: List of session IDs
     """
     try:
+        db_service = get_db_service()
         sessions = await db_service.get_user_sessions(user.id)
         return [
             SessionResponse(
@@ -356,5 +370,5 @@ async def get_user_sessions(user: User = Depends(get_current_user)):
             for session in sessions
         ]
     except ValueError as ve:
-        logger.error("get_sessions_validation_failed", user_id=user.id, error=str(ve), exc_info=True)
+        logger.exception("get_sessions_validation_failed", user_id=user.id)
         raise HTTPException(status_code=422, detail=str(ve))

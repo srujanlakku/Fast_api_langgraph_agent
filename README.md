@@ -1,11 +1,10 @@
-# FastAPI LangGraph Agent Template
+# Srujan's FastAPI LangGraph Agent
 
-A production-ready FastAPI template for building AI agent applications with LangGraph integration. This template provides a robust foundation for building scalable, secure, and maintainable AI agent services.
+A production-ready FastAPI framework for building AI agent applications with LangGraph integration. This project provides a robust, scalable foundation for building intelligent agent services.
 
 ## 🌟 Features
 
 - **Production-Ready Architecture**
-
   - FastAPI for high-performance async API endpoints with uvloop optimization
   - LangGraph integration for AI agent workflows with state persistence
   - Langfuse for LLM observability and monitoring
@@ -16,7 +15,6 @@ A production-ready FastAPI template for building AI agent applications with Lang
   - Prometheus metrics and Grafana dashboards for monitoring
 
 - **AI & LLM Features**
-
   - Long-term memory with mem0ai and pgvector for semantic memory storage
   - LLM Service with automatic retry logic using tenacity
   - Multiple LLM model support (GPT-4o, GPT-4o-mini, GPT-5, GPT-5-mini, GPT-5-nano)
@@ -24,7 +22,6 @@ A production-ready FastAPI template for building AI agent applications with Lang
   - Tool calling and function execution capabilities
 
 - **Security**
-
   - JWT-based authentication
   - Session management
   - Input sanitization
@@ -32,7 +29,6 @@ A production-ready FastAPI template for building AI agent applications with Lang
   - Rate limiting protection
 
 - **Developer Experience**
-
   - Environment-specific configuration with automatic .env file loading
   - Comprehensive logging system with context binding
   - Clear project structure following best practices
@@ -312,6 +308,7 @@ The application uses structlog for structured, contextual logging with automatic
 ### Logging Context Middleware
 
 Every request automatically gets:
+
 - Unique request ID
 - Session ID (if authenticated)
 - User ID (if authenticated)
@@ -332,6 +329,7 @@ Every request automatically gets:
 The application uses uvloop for enhanced async performance (automatically enabled via Makefile):
 
 **Performance Improvements**:
+
 - 2-4x faster asyncio operations
 - Lower latency for I/O-bound tasks
 - Better connection pool management

@@ -196,6 +196,24 @@ class LLMService:
         next_index = (self._current_model_index + 1) % total_models
         return next_index
 
+    def get_llm(self) -> BaseChatModel:
+        """Get the current LLM instance.
+
+        Returns:
+            BaseChatModel: The current LLM instance
+        """
+        return self._llm
+
+    def bind_tools(self, tools: List[Any]) -> None:
+        """Bind tools to the LLM.
+
+        Args:
+            tools: List of tools to bind to the LLM
+        """
+        if self._llm:
+            self._llm = self._llm.bind_tools(tools)
+            logger.info("tools_bound_to_llm", tool_count=len(tools))
+
     def _switch_to_next_model(self) -> bool:
         """Switch to the next model in the registry (circular).
 
@@ -219,7 +237,7 @@ class LLMService:
             logger.info("model_switched", new_model=next_model_entry["name"], new_index=next_index)
             return True
         except Exception as e:
-            logger.error("model_switch_failed", error=str(e))
+            logger.exception("model_switch_failed")
             return False
 
     @retry(
@@ -249,18 +267,15 @@ class LLMService:
             logger.debug("llm_call_successful", message_count=len(messages))
             return response
         except (RateLimitError, APITimeoutError, APIError) as e:
-            logger.warning(
+            logger.exception(
                 "llm_call_failed_retrying",
                 error_type=type(e).__name__,
-                error=str(e),
-                exc_info=True,
             )
             raise
         except OpenAIError as e:
-            logger.error(
+            logger.exception(
                 "llm_call_failed",
                 error_type=type(e).__name__,
-                error=str(e),
             )
             raise
 
@@ -295,7 +310,7 @@ class LLMService:
                     pass  # Keep current index if model name not in list
                 logger.info("using_requested_model", model_name=model_name, has_custom_kwargs=bool(model_kwargs))
             except ValueError as e:
-                logger.error("requested_model_not_found", model_name=model_name, error=str(e))
+                logger.exception("requested_model_not_found", model_name=model_name)
                 raise
 
         # Track which models we've tried to prevent infinite loops
@@ -318,7 +333,6 @@ class LLMService:
                     model=current_model_name,
                     models_tried=models_tried,
                     total_models=total_models,
-                    error=str(e),
                 )
 
                 # If we've tried all models, give up
@@ -339,31 +353,9 @@ class LLMService:
 
         # All models failed
         raise RuntimeError(
-            f"failed to get response from llm after trying {models_tried} models. last error: {str(last_error)}"
+            "failed_to_get_response_from_llm_after_trying_all_models"
         )
 
-    def get_llm(self) -> Optional[BaseChatModel]:
-        """Get the current LLM instance.
 
-        Returns:
-            Current BaseChatModel instance or None if not initialized
-        """
-        return self._llm
-
-    def bind_tools(self, tools: List) -> "LLMService":
-        """Bind tools to the current LLM.
-
-        Args:
-            tools: List of tools to bind
-
-        Returns:
-            Self for method chaining
-        """
-        if self._llm:
-            self._llm = self._llm.bind_tools(tools)
-            logger.debug("tools_bound_to_llm", tool_count=len(tools))
-        return self
-
-
-# Create global LLM service instance
+# Create LLM service singleton
 llm_service = LLMService()

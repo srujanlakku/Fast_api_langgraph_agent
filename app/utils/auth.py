@@ -81,5 +81,5 @@ def verify_token(token: str) -> Optional[str]:
         return thread_id
 
     except JWTError as e:
-        logger.error("token_verification_failed", error=str(e))
+        logger.exception("token_verification_failed")
         return None
