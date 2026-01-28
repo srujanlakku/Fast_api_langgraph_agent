@@ -5,7 +5,7 @@ and token verification.
 """
 
 import uuid
-from typing import List,Optional
+from typing import List
 
 from fastapi import (
     APIRouter,
